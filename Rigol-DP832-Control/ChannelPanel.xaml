@@ -1,0 +1,250 @@
+<UserControl x:Class="Rigol_DP832_Control.ChannelPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsEnabled="False">
+    <!--
+        Styled after the DP832's own screen: black background, segment digits, a header with
+        channel number / rating / On-Off / mode, a Set / Limit table and soft keys along the bottom.
+        The colours come from the brushes below; SetAccent() replaces them with the channel colour.
+    -->
+    <UserControl.Resources>
+        <SolidColorBrush x:Key="Bg" Color="#000000"/>
+        <SolidColorBrush x:Key="Bright" Color="#3CFF73"/>
+        <SolidColorBrush x:Key="Dim" Color="#2A7A4A"/>
+        <SolidColorBrush x:Key="Ghost" Color="#0C2414"/>
+        <FontFamily x:Key="Seg">pack://application:,,,/Fonts/#DSEG7 Classic</FontFamily>
+
+        <!-- Text boxes: navy, channel-coloured text, thin border that brightens when focused -->
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource Bg}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Bright}"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource Bright}"/>
+            <Setter Property="SelectionBrush" Value="{DynamicResource Dim}"/>
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="HorizontalContentAlignment" Value="Right"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="B" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource Dim}"
+                                BorderThickness="1" CornerRadius="2" Padding="3,1">
+                            <ScrollViewer x:Name="PART_ContentHost"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Bright}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Soft key (push button) -->
+        <Style x:Key="SoftKey" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource Bright}"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Dim}"
+                                BorderThickness="1" CornerRadius="2">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Bright}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{DynamicResource Dim}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Soft key that stays lit (inverted) while on: Output, OVP, OCP -->
+        <Style x:Key="SoftToggle" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="{DynamicResource Bright}"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="B" Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Dim}"
+                                BorderThickness="1" CornerRadius="2">
+                            <ContentPresenter x:Name="C" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Bright}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{DynamicResource Bright}"/>
+                                <Setter TargetName="C" Property="TextElement.Foreground" Value="{DynamicResource Bg}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Border x:Name="Frame" Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Dim}"
+            BorderThickness="1" Margin="3">
+        <StackPanel>
+
+            <!-- Header: number, rating, On/Off, mode. Inverted (lit) while the output is on. -->
+            <Border x:Name="HeaderBar" Padding="10,4" BorderBrush="{DynamicResource Dim}" BorderThickness="0,0,0,1"
+                    TextElement.Foreground="{DynamicResource Bright}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="NameText" Text="1" FontFamily="Consolas" FontSize="34" FontWeight="Bold"
+                               VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="RatingTopText" Text="30V" FontFamily="Consolas" FontSize="13" FontWeight="Bold"
+                                   HorizontalAlignment="Center"/>
+                        <Border Height="2" Margin="0,1" Background="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Border}}"/>
+                        <TextBlock x:Name="RatingBottomText" Text="3A" FontFamily="Consolas" FontSize="13" FontWeight="Bold"
+                                   HorizontalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock x:Name="OnOffText" Grid.Column="2" Text="Off" FontFamily="Consolas" FontSize="22"
+                               FontWeight="Bold" VerticalAlignment="Center" Margin="14,0,0,0"/>
+                    <TextBlock x:Name="ModeText" Grid.Column="3" Text="CV" FontFamily="Consolas" FontSize="22"
+                               FontWeight="Bold" VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
+
+            <!-- Live readings, segment style, with the trip banner laid over them -->
+            <Grid Margin="10,8,10,6">
+                <StackPanel>
+                    <Grid HorizontalAlignment="Right">
+                        <TextBlock x:Name="VoltsGhost" Text="88.888" FontFamily="{StaticResource Seg}" FontSize="38"
+                                   Foreground="{DynamicResource Ghost}" HorizontalAlignment="Right" Margin="0,0,22,0"/>
+                        <TextBlock x:Name="VoltsText" Text="00.000" FontFamily="{StaticResource Seg}" FontSize="38"
+                                   Foreground="{DynamicResource Dim}" HorizontalAlignment="Right" Margin="0,0,22,0"/>
+                        <TextBlock Text="V" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource Dim}"
+                                   HorizontalAlignment="Right" VerticalAlignment="Top"/>
+                    </Grid>
+                    <Grid HorizontalAlignment="Right" Margin="0,8,0,0">
+                        <TextBlock x:Name="AmpsGhost" Text="8.8888" FontFamily="{StaticResource Seg}" FontSize="32"
+                                   Foreground="{DynamicResource Ghost}" HorizontalAlignment="Right" Margin="0,0,22,0"/>
+                        <TextBlock x:Name="AmpsText" Text="0.0000" FontFamily="{StaticResource Seg}" FontSize="32"
+                                   Foreground="{DynamicResource Dim}" HorizontalAlignment="Right" Margin="0,0,22,0"/>
+                        <TextBlock Text="A" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource Dim}"
+                                   HorizontalAlignment="Right" VerticalAlignment="Top"/>
+                    </Grid>
+                    <Grid HorizontalAlignment="Right" Margin="0,8,0,0">
+                        <TextBlock x:Name="WattsGhost" Text="88.888" FontFamily="{StaticResource Seg}" FontSize="32"
+                                   Foreground="{DynamicResource Ghost}" HorizontalAlignment="Right" Margin="0,0,22,0"/>
+                        <TextBlock x:Name="WattsText" Text="00.000" FontFamily="{StaticResource Seg}" FontSize="32"
+                                   Foreground="{DynamicResource Dim}" HorizontalAlignment="Right" Margin="0,0,22,0"/>
+                        <TextBlock Text="W" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource Dim}"
+                                   HorizontalAlignment="Right" VerticalAlignment="Top"/>
+                    </Grid>
+                </StackPanel>
+
+                <Border x:Name="TripBanner" Background="#B71C1C" BorderBrush="#FF8A80" BorderThickness="1"
+                        CornerRadius="2" Padding="8,3" VerticalAlignment="Stretch" Visibility="Collapsed">
+                    <Grid VerticalAlignment="Center">
+                        <StackPanel>
+                            <TextBlock x:Name="TripText" Text="OVP TRIPPED" FontWeight="Bold" FontSize="16" Foreground="White"/>
+                            <TextBlock Text="Output turned off by the supply" FontSize="11" Foreground="#FFCDD2"/>
+                        </StackPanel>
+                        <Button Content="Clear" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                Padding="12,2" Click="ClearTrip_Click"/>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- Set / Limit table -->
+            <Grid x:Name="InputGrid" Margin="0,2,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border BorderBrush="{DynamicResource Dim}" BorderThickness="0,1,1,0" Padding="8,4">
+                    <StackPanel>
+                        <TextBlock Text="Set" FontFamily="Consolas" FontSize="15" FontWeight="Bold"
+                                   Foreground="{DynamicResource Bright}" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                        <DockPanel Margin="0,1">
+                            <TextBlock DockPanel.Dock="Right" Text="V" Foreground="{DynamicResource Dim}" FontWeight="Bold"
+                                       VerticalAlignment="Center" Margin="4,0,0,0"/>
+                            <TextBox x:Name="SetVoltsBox"
+                                     KeyDown="SetBox_KeyDown" PreviewMouseWheel="SetBox_MouseWheel" TextChanged="SetBox_TextChanged"
+                                     ToolTip="Set voltage. Enter applies. Mouse wheel: 0.1 V, Shift = finest step, Ctrl = 1 V"/>
+                        </DockPanel>
+                        <DockPanel Margin="0,3,0,1">
+                            <TextBlock DockPanel.Dock="Right" Text="A" Foreground="{DynamicResource Dim}" FontWeight="Bold"
+                                       VerticalAlignment="Center" Margin="4,0,0,0"/>
+                            <TextBox x:Name="SetAmpsBox"
+                                     KeyDown="SetBox_KeyDown" PreviewMouseWheel="SetBox_MouseWheel" TextChanged="SetBox_TextChanged"
+                                     ToolTip="Current limit. Enter applies. Mouse wheel: 0.01 A, Shift = finest step, Ctrl = 0.1 A"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" BorderBrush="{DynamicResource Dim}" BorderThickness="0,1,0,0" Padding="8,4">
+                    <StackPanel>
+                        <TextBlock Text="Limit" FontFamily="Consolas" FontSize="15" FontWeight="Bold"
+                                   Foreground="{DynamicResource Bright}" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                        <DockPanel Margin="0,1">
+                            <TextBlock DockPanel.Dock="Right" Text="V" Foreground="{DynamicResource Dim}" FontWeight="Bold"
+                                       VerticalAlignment="Center" Margin="4,0,0,0"/>
+                            <TextBox x:Name="OvpBox" KeyDown="SetBox_KeyDown" TextChanged="SetBox_TextChanged"
+                                     ToolTip="Over-voltage trip level (OVP). Enter applies."/>
+                        </DockPanel>
+                        <DockPanel Margin="0,3,0,1">
+                            <TextBlock DockPanel.Dock="Right" Text="A" Foreground="{DynamicResource Dim}" FontWeight="Bold"
+                                       VerticalAlignment="Center" Margin="4,0,0,0"/>
+                            <TextBox x:Name="OcpBox" KeyDown="SetBox_KeyDown" TextChanged="SetBox_TextChanged"
+                                     ToolTip="Over-current trip level (OCP). Enter applies."/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <TextBlock x:Name="LimitText" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Dim}"
+                       Margin="8,4,8,0" Text="App limit: -"/>
+
+            <!-- Soft keys -->
+            <Grid x:Name="ButtonGrid" Margin="6,6,6,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.3*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <ToggleButton x:Name="OutputButton" Style="{StaticResource SoftToggle}" Content="Output Off"
+                              Margin="0,0,3,0" Click="Output_Click" ToolTip="Turn this output on or off"/>
+                <ToggleButton x:Name="OvpCheck" Grid.Column="1" Style="{StaticResource SoftToggle}" Content="OVP Off"
+                              Margin="3,0" Click="OvpCheck_Click" ToolTip="Over-voltage protection on/off"/>
+                <ToggleButton x:Name="OcpCheck" Grid.Column="2" Style="{StaticResource SoftToggle}" Content="OCP Off"
+                              Margin="3,0" Click="OcpCheck_Click" ToolTip="Over-current protection on/off"/>
+                <Button x:Name="ApplyButton" Grid.Column="3" Style="{StaticResource SoftKey}" Content="Apply"
+                        Margin="3,0,0,0" Click="Apply_Click" ToolTip="Send the Set and Limit values to the supply"/>
+            </Grid>
+
+        </StackPanel>
+    </Border>
+</UserControl>
