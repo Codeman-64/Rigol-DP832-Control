@@ -1,0 +1,682 @@
+<Window x:Class="Rigol_DP832_Control.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Rigol_DP832_Control"
+        xmlns:ScottPlot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+        Title="Rigol DP832 Control" Height="920" Width="1040" MinHeight="760" MinWidth="900"
+        WindowStartupLocation="CenterScreen" Icon="app.ico"
+        Loaded="Window_Loaded" Closing="Window_Closing" PreviewKeyDown="Window_PreviewKeyDown">
+    <Window.Resources>
+        <!-- The TRACK key between CH1 and CH2, in the supply's screen style: lit while tracking is on -->
+        <Style x:Key="TrackKey" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="#3CFF73"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="B" Background="Black" BorderBrush="#1E7F3A" BorderThickness="1" CornerRadius="2">
+                            <ContentPresenter x:Name="C" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="BorderBrush" Value="#3CFF73"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#3CFF73"/>
+                                <!-- Set the key's own Foreground: its text inherits from the key, not the presenter -->
+                                <Setter Property="Foreground" Value="Black"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Shows a colour swatch next to each colour name in the Appearance lists -->
+        <DataTemplate x:Key="ColorItemTemplate">
+            <StackPanel Orientation="Horizontal">
+                <Border Width="14" Height="14" CornerRadius="3" Background="{Binding}" BorderBrush="Gray"
+                        BorderThickness="1" Margin="0,0,8,0"/>
+                <TextBlock Text="{Binding}"/>
+            </StackPanel>
+        </DataTemplate>
+    </Window.Resources>
+    <DockPanel>
+
+        <!-- Menu -->
+        <Menu DockPanel.Dock="Top">
+            <MenuItem Header="_File">
+                <MenuItem x:Name="OffOnConnectItem" Header="Turn all outputs _off on connect"
+                          IsCheckable="True" IsChecked="True" Click="OffOnConnect_Click"/>
+                <Separator/>
+                <MenuItem Header="E_xit" Click="Exit_Click"/>
+            </MenuItem>
+            <MenuItem Header="_Help">
+                <MenuItem Header="_About" Click="About_Click"/>
+            </MenuItem>
+        </Menu>
+
+        <!-- Status bar -->
+        <StatusBar DockPanel.Dock="Bottom">
+            <StatusBarItem>
+                <TextBlock x:Name="StatusText" Text="Not connected"/>
+            </StatusBarItem>
+            <Separator/>
+            <StatusBarItem>
+                <TextBlock x:Name="LogStatusText" Text="Logging: off"/>
+            </StatusBarItem>
+            <Separator/>
+            <StatusBarItem>
+                <TextBlock x:Name="RateText" Text=""/>
+            </StatusBarItem>
+        </StatusBar>
+
+        <!-- Connection bar -->
+        <Border DockPanel.Dock="Top" Margin="8" Padding="8" BorderBrush="Gray" BorderThickness="1" CornerRadius="6">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Instrument" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <ComboBox x:Name="ResourceBox" Grid.Column="1" IsEditable="True" MinWidth="280"
+                          ToolTip="Pick a found instrument, or type e.g. TCPIP0::192.168.1.50::INSTR"/>
+                <Button x:Name="ScanButton" Grid.Column="2" Content="Scan" Width="70" Margin="8,0,0,0" Click="Scan_Click"/>
+                <Button x:Name="ConnectButton" Grid.Column="3" Content="Connect" Width="90" Margin="8,0,0,0" Click="Connect_Click"/>
+                <Button x:Name="AllOnButton" Grid.Column="4" Content="All On" Width="70" Margin="24,0,0,0"
+                        Click="AllOn_Click" IsEnabled="False"/>
+                <Button x:Name="AllOffButton" Grid.Column="5" Content="All Off" Width="70" Margin="8,0,0,0"
+                        Click="AllOff_Click" IsEnabled="False"/>
+                <Button x:Name="StopButton" Grid.Column="6" Content="STOP (Esc)" Width="90" Margin="8,0,0,0"
+                        Background="#FFCDD2" FontWeight="Bold" Click="Stop_Click" IsEnabled="False"
+                        ToolTip="Turns every output off. The Esc key does the same while this window is active."/>
+            </Grid>
+        </Border>
+
+        <!-- Instrument info -->
+        <GroupBox DockPanel.Dock="Top" Header="Instrument" Margin="8,0,8,4">
+            <Grid Margin="4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition/>
+                    <RowDefinition/>
+                </Grid.RowDefinitions>
+                <TextBlock Text="Model:" Margin="0,2,8,2"/>
+                <TextBlock x:Name="ModelText" Grid.Column="1" Text="-" FontWeight="SemiBold" Margin="0,2"/>
+                <TextBlock Text="Serial:" Grid.Column="2" Margin="16,2,8,2"/>
+                <TextBlock x:Name="SerialText" Grid.Column="3" Text="-" Margin="0,2"/>
+                <TextBlock Text="Firmware:" Grid.Column="4" Margin="16,2,8,2"/>
+                <TextBlock x:Name="FirmwareText" Grid.Column="5" Text="-" Margin="0,2"/>
+                <TextBlock Text="Resolution:" Grid.Row="1" Margin="0,2,8,2"/>
+                <TextBlock x:Name="ResolutionText" Grid.Row="1" Grid.Column="1" Text="-" Margin="0,2"/>
+                <TextBlock Text="Options:" Grid.Row="1" Grid.Column="2" Margin="16,2,8,2"/>
+                <TextBlock x:Name="OptionsText" Grid.Row="1" Grid.Column="3" Grid.ColumnSpan="3" Text="-"
+                           TextWrapping="Wrap" Margin="0,2"/>
+            </Grid>
+        </GroupBox>
+
+        <!-- Channel panels -->
+        <Grid DockPanel.Dock="Top" Margin="8,0,8,6" Background="Black">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <local:ChannelPanel x:Name="Ch1Panel" Grid.Column="0"/>
+
+            <!-- CH1/CH2 tracking toggle, standing between the two panels -->
+            <ToggleButton x:Name="TrackingCheck" Grid.Column="1" Width="34" Margin="0,12" IsEnabled="False"
+                          Click="Tracking_Click" Style="{StaticResource TrackKey}"
+                          ToolTip="CH1/CH2 tracking: when on, CH2's voltage setting follows CH1's.">
+                <StackPanel>
+                    <TextBlock Text="&#xE71B;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                               HorizontalAlignment="Center" Margin="0,0,0,8"/>
+                    <TextBlock x:Name="TrackText" Text="TRACK OFF" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center">
+                        <TextBlock.LayoutTransform>
+                            <RotateTransform Angle="-90"/>
+                        </TextBlock.LayoutTransform>
+                    </TextBlock>
+                </StackPanel>
+            </ToggleButton>
+
+            <local:ChannelPanel x:Name="Ch2Panel" Grid.Column="2"/>
+            <local:ChannelPanel x:Name="Ch3Panel" Grid.Column="3"/>
+        </Grid>
+
+        <!-- Work area -->
+        <TabControl x:Name="MainTabs" Margin="8,0,8,8">
+
+            <!-- Graph -->
+            <TabItem Header="Graph">
+                <DockPanel Margin="4">
+                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                        <TextBlock Text="Show" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <CheckBox x:Name="ShowV" Content="Volts" IsChecked="True" VerticalAlignment="Center"
+                                  Click="GraphSetting_Changed"/>
+                        <CheckBox x:Name="ShowA" Content="Amps" IsChecked="False" Margin="10,0,0,0"
+                                  VerticalAlignment="Center" Click="GraphSetting_Changed"/>
+                        <CheckBox x:Name="ShowW" Content="Watts" IsChecked="False" Margin="10,0,0,0"
+                                  VerticalAlignment="Center" Click="GraphSetting_Changed"/>
+                        <TextBlock Text="|" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="Gray"/>
+                        <CheckBox x:Name="GraphCh1" Content="CH1" IsChecked="True" Margin="12,0,0,0"
+                                  VerticalAlignment="Center" Click="GraphSetting_Changed"/>
+                        <CheckBox x:Name="GraphCh2" Content="CH2" IsChecked="True" Margin="10,0,0,0"
+                                  VerticalAlignment="Center" Click="GraphSetting_Changed"/>
+                        <CheckBox x:Name="GraphCh3" Content="CH3" IsChecked="True" Margin="10,0,0,0"
+                                  VerticalAlignment="Center" Click="GraphSetting_Changed"/>
+                        <TextBlock Text="Window" VerticalAlignment="Center" Margin="16,0,6,0"/>
+                        <ComboBox x:Name="WindowBox" Width="90" SelectedIndex="1" SelectionChanged="GraphCombo_Changed">
+                            <ComboBoxItem Content="30 s"/>
+                            <ComboBoxItem Content="1 min"/>
+                            <ComboBoxItem Content="5 min"/>
+                            <ComboBoxItem Content="15 min"/>
+                            <ComboBoxItem Content="1 hour"/>
+                            <ComboBoxItem Content="All"/>
+                        </ComboBox>
+                        <ToggleButton x:Name="PauseButton" Content="Pause view" Width="90" Margin="16,0,0,0"
+                                      ToolTip="Freezes the view so you can zoom and pan. Data is still recorded."/>
+                        <Button Content="Clear" Width="70" Margin="8,0,0,0" Click="ClearGraph_Click"/>
+                        <Button Content="Save PNG..." Width="90" ToolTip="Saves one PNG per graph shown" Margin="8,0,0,0" Click="SavePng_Click"/>
+                    </WrapPanel>
+                    <Grid x:Name="GraphGrid">
+                        <Grid.RowDefinitions>
+                            <RowDefinition x:Name="RowV" Height="*"/>
+                            <RowDefinition x:Name="RowA" Height="*"/>
+                            <RowDefinition x:Name="RowW" Height="*"/>
+                        </Grid.RowDefinitions>
+                        <ScottPlot:WpfPlot x:Name="PlotV" Grid.Row="0"/>
+                        <ScottPlot:WpfPlot x:Name="PlotA" Grid.Row="1"/>
+                        <ScottPlot:WpfPlot x:Name="PlotW" Grid.Row="2"/>
+                    </Grid>
+                </DockPanel>
+            </TabItem>
+
+            <!-- Sequencer -->
+            <TabItem Header="Sequencer">
+                <DockPanel Margin="6">
+                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <TextBlock Text="Channel" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <ComboBox x:Name="SeqChannelBox" Width="70" SelectedIndex="0">
+                            <ComboBoxItem Content="CH1"/>
+                            <ComboBoxItem Content="CH2"/>
+                            <ComboBoxItem Content="CH3"/>
+                        </ComboBox>
+                        <TextBlock Text="Repeat" VerticalAlignment="Center" Margin="16,0,6,0"/>
+                        <TextBox x:Name="SeqRepeatBox" Width="50" Text="1"
+                                 ToolTip="How many times to run the whole list. 0 = repeat until stopped."/>
+                        <TextBlock Text="times (0 = until stopped)" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="Gray"/>
+                        <TextBlock Text="At end" VerticalAlignment="Center" Margin="16,0,6,0"/>
+                        <ComboBox x:Name="SeqEndBox" Width="150" SelectedIndex="0">
+                            <ComboBoxItem Content="Turn output off"/>
+                            <ComboBoxItem Content="Leave at last step"/>
+                        </ComboBox>
+                        <Button x:Name="SeqStartButton" Content="Start" Width="80" Margin="16,0,0,0"
+                                Click="SeqStart_Click" IsEnabled="False"/>
+                        <Button x:Name="SeqStopButton" Content="Stop" Width="80" Margin="8,0,0,0"
+                                Click="RunStop_Click" IsEnabled="False"/>
+                        <TextBlock x:Name="SeqStatusText" VerticalAlignment="Center" Margin="12,0,0,0" Text="Idle"/>
+                    </WrapPanel>
+                    <StackPanel DockPanel.Dock="Right" Width="110" Margin="8,0,0,0">
+                        <Button Content="Add step" Margin="0,0,0,4" Click="SeqAdd_Click"/>
+                        <Button Content="Remove" Margin="0,0,0,4" Click="SeqRemove_Click"/>
+                        <Button Content="Move up" Margin="0,0,0,4" Click="SeqUp_Click"/>
+                        <Button Content="Move down" Margin="0,0,0,12" Click="SeqDown_Click"/>
+                        <Button Content="Open..." Margin="0,0,0,4" Click="SeqOpen_Click"/>
+                        <Button Content="Save as..." Margin="0,0,0,4" Click="SeqSave_Click"/>
+                        <TextBlock x:Name="SeqTotalText" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="Gray"/>
+                    </StackPanel>
+                    <DataGrid x:Name="SeqGrid" AutoGenerateColumns="False" CanUserAddRows="False"
+                              CanUserSortColumns="False" SelectionMode="Single" HeadersVisibility="Column"
+                              CellEditEnding="SeqGrid_CellEditEnding">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Volts" Binding="{Binding Volts}" Width="*"/>
+                            <DataGridTextColumn Header="Amps" Binding="{Binding Amps}" Width="*"/>
+                            <DataGridTextColumn Header="Seconds" Binding="{Binding Seconds}" Width="*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+
+            <!-- Ramp -->
+            <TabItem Header="Ramp">
+                <DockPanel Margin="6">
+                    <Grid DockPanel.Dock="Top">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition/>
+                            <RowDefinition/>
+                            <RowDefinition/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Text="Channel" VerticalAlignment="Center" Margin="0,2,6,2"/>
+                        <ComboBox x:Name="RampChannelBox" Grid.Column="1" SelectedIndex="0" Margin="0,2">
+                            <ComboBoxItem Content="CH1"/>
+                            <ComboBoxItem Content="CH2"/>
+                            <ComboBoxItem Content="CH3"/>
+                        </ComboBox>
+                        <TextBlock Text="Sweep" Grid.Column="2" VerticalAlignment="Center" Margin="16,2,6,2"/>
+                        <ComboBox x:Name="RampModeBox" Grid.Column="3" SelectedIndex="0" Margin="0,2"
+                                  SelectionChanged="RampMode_Changed">
+                            <ComboBoxItem Content="Voltage"/>
+                            <ComboBoxItem Content="Current"/>
+                        </ComboBox>
+                        <TextBlock x:Name="RampFixedLabel" Text="Current limit (A)" Grid.Column="4"
+                                   VerticalAlignment="Center" Margin="16,2,6,2"/>
+                        <TextBox x:Name="RampFixedBox" Grid.Column="5" Text="0.1" Margin="0,2"/>
+
+                        <TextBlock x:Name="RampStartLabel" Text="Start (V)" Grid.Row="1" VerticalAlignment="Center" Margin="0,2,6,2"/>
+                        <TextBox x:Name="RampStartBox" Grid.Row="1" Grid.Column="1" Text="0" Margin="0,2"/>
+                        <TextBlock x:Name="RampStopLabel" Text="Stop (V)" Grid.Row="1" Grid.Column="2"
+                                   VerticalAlignment="Center" Margin="16,2,6,2"/>
+                        <TextBox x:Name="RampStopBox" Grid.Row="1" Grid.Column="3" Text="5" Margin="0,2"/>
+                        <TextBlock x:Name="RampStepLabel" Text="Step (V)" Grid.Row="1" Grid.Column="4"
+                                   VerticalAlignment="Center" Margin="16,2,6,2"/>
+                        <TextBox x:Name="RampStepBox" Grid.Row="1" Grid.Column="5" Text="0.1" Margin="0,2"/>
+
+                        <TextBlock Text="Dwell (s)" Grid.Row="2" VerticalAlignment="Center" Margin="0,2,6,2"/>
+                        <TextBox x:Name="RampDwellBox" Grid.Row="2" Grid.Column="1" Text="0.5" Margin="0,2"
+                                 ToolTip="How long to wait at each step before measuring."/>
+                        <StackPanel Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="5" Orientation="Horizontal" Margin="16,2,0,2">
+                            <CheckBox x:Name="RampBackCheck" Content="Sweep back down" VerticalAlignment="Center"/>
+                            <CheckBox x:Name="RampOffCheck" Content="Turn output off at end" IsChecked="True"
+                                      VerticalAlignment="Center" Margin="16,0,0,0"/>
+                            <Button x:Name="RampStartButton" Content="Start" Width="80" Margin="16,0,0,0"
+                                    Click="RampStart_Click" IsEnabled="False"/>
+                            <Button x:Name="RampStopButton" Content="Stop" Width="80" Margin="8,0,0,0"
+                                    Click="RunStop_Click" IsEnabled="False"/>
+                            <Button Content="Export CSV..." Width="90" Margin="16,0,0,0" Click="RampExport_Click"/>
+                            <Button Content="Clear" Width="60" Margin="8,0,0,0" Click="RampClear_Click"/>
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock x:Name="RampStatusText" DockPanel.Dock="Top" Margin="0,6" Text="Idle"/>
+                    <DataGrid x:Name="RampGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                              CanUserSortColumns="False" HeadersVisibility="Column">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="#" Binding="{Binding Index}" Width="50"/>
+                            <DataGridTextColumn x:Name="RampSetColumn" Header="Set (V)" Binding="{Binding Set, StringFormat=0.0000}" Width="*"/>
+                            <DataGridTextColumn Header="Measured V" Binding="{Binding Volts, StringFormat=0.0000}" Width="*"/>
+                            <DataGridTextColumn Header="Measured A" Binding="{Binding Amps, StringFormat=0.0000}" Width="*"/>
+                            <DataGridTextColumn Header="Measured W" Binding="{Binding Watts, StringFormat=0.0000}" Width="*"/>
+                            <DataGridTextColumn Header="Mode" Binding="{Binding Mode}" Width="60"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+
+            <!-- Battery charger -->
+            <TabItem Header="Charger">
+                <DockPanel Margin="6">
+                    <Grid DockPanel.Dock="Top">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="250"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="80"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="80"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition/>
+                            <RowDefinition/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Text="Battery" VerticalAlignment="Center" Margin="0,2,6,2"/>
+                        <ComboBox x:Name="ChgProfileBox" Grid.Column="1" Margin="0,2" SelectionChanged="ChgSelection_Changed"/>
+                        <TextBlock Text="Cells in series" Grid.Column="2" VerticalAlignment="Center" Margin="16,2,6,2"/>
+                        <TextBox x:Name="ChgCellsBox" Grid.Column="3" Text="1" Margin="0,2" TextChanged="ChgText_Changed"/>
+                        <TextBlock Text="Capacity (mAh)" Grid.Column="4" VerticalAlignment="Center" Margin="16,2,6,2"/>
+                        <TextBox x:Name="ChgCapacityBox" Grid.Column="5" Text="2000" Margin="0,2" TextChanged="ChgText_Changed"/>
+
+                        <TextBlock Text="Channel" Grid.Row="1" VerticalAlignment="Center" Margin="0,2,6,2"/>
+                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                            <ComboBox x:Name="ChgChannelBox" Width="70" SelectedIndex="0" SelectionChanged="ChgSelection_Changed">
+                                <ComboBoxItem Content="CH1"/>
+                                <ComboBoxItem Content="CH2"/>
+                                <ComboBoxItem Content="CH3"/>
+                            </ComboBox>
+                            <CheckBox x:Name="ChgFloatCheck" Content="Float after charge" Margin="16,0,0,0"
+                                      VerticalAlignment="Center" Click="ChgFloat_Click"/>
+                        </StackPanel>
+                        <TextBlock Text="Rate (C)" Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" Margin="16,2,6,2"
+                                   ToolTip="Charge current as a fraction of capacity: 0.5C on a 2000 mAh cell = 1.0 A."/>
+                        <TextBox x:Name="ChgRateBox" Grid.Row="1" Grid.Column="3" Text="0.5" Margin="0,2" TextChanged="ChgText_Changed"/>
+                        <TextBlock x:Name="ChgHoursLabel" Text="Timeout (h)" Grid.Row="1" Grid.Column="4" VerticalAlignment="Center"
+                                   Margin="16,2,6,2"/>
+                        <TextBox x:Name="ChgHoursBox" Grid.Row="1" Grid.Column="5" Text="4" Margin="0,2" TextChanged="ChgText_Changed"/>
+                    </Grid>
+
+                    <TextBlock x:Name="ChgSummaryText" DockPanel.Dock="Top" Margin="0,8,0,0" FontWeight="SemiBold"
+                               TextWrapping="Wrap"/>
+                    <TextBlock x:Name="ChgNotesText" DockPanel.Dock="Top" Margin="0,4,0,0" Foreground="Gray" TextWrapping="Wrap"/>
+
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,8,0,0">
+                        <Button x:Name="ChgCheckButton" Content="Check battery" Width="110" Click="ChgCheck_Click" IsEnabled="False"
+                                ToolTip="Measures the battery voltage with a 10 mA trickle, then turns the output off."/>
+                        <Button x:Name="ChgStartButton" Content="Start charge" Width="110" Margin="8,0,0,0"
+                                Click="ChgStart_Click" IsEnabled="False" FontWeight="Bold"/>
+                        <Button x:Name="ChgStopButton" Content="Stop" Width="80" Margin="8,0,0,0"
+                                Click="RunStop_Click" IsEnabled="False"/>
+                        <Button x:Name="ChgHoldButton" Content="Hold test (24 h check)" Width="150" Margin="24,0,0,0"
+                                Click="ChgHold_Click" IsEnabled="False"
+                                ToolTip="After a recovery charge: reconnect the cell a day later and check how much voltage it lost."/>
+                    </StackPanel>
+
+                    <Border DockPanel.Dock="Top" Margin="0,10,0,0" Padding="10" BorderBrush="Gray" BorderThickness="1" CornerRadius="6">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition/>
+                                <RowDefinition/>
+                                <RowDefinition/>
+                            </Grid.RowDefinitions>
+                            <TextBlock x:Name="ChgPhaseText" Grid.ColumnSpan="3" Text="Idle" FontSize="18" FontWeight="Bold"/>
+                            <TextBlock x:Name="ChgVoltsText" Grid.Row="1" Text="Battery: - V" FontFamily="Consolas" FontSize="15" Margin="0,6,0,0"/>
+                            <TextBlock x:Name="ChgAmpsText" Grid.Row="1" Grid.Column="1" Text="Current: - A" FontFamily="Consolas" FontSize="15" Margin="0,6,0,0"/>
+                            <TextBlock x:Name="ChgElapsedText" Grid.Row="1" Grid.Column="2" Text="Time: -" FontFamily="Consolas" FontSize="15" Margin="0,6,0,0"/>
+                            <TextBlock x:Name="ChgMahText" Grid.Row="2" Text="Charge in: - mAh" FontFamily="Consolas" FontSize="15" Margin="0,4,0,0"/>
+                            <TextBlock x:Name="ChgWhText" Grid.Row="2" Grid.Column="1" Text="Energy in: - Wh" FontFamily="Consolas" FontSize="15" Margin="0,4,0,0"/>
+                            <TextBlock x:Name="ChgLimitText" Grid.Row="2" Grid.Column="2" Text="Stops at: -" FontFamily="Consolas" FontSize="15" Margin="0,4,0,0"/>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock Margin="0,10,0,0" Foreground="#B71C1C" TextWrapping="Wrap" VerticalAlignment="Top">
+                        Charge attended, on a non-flammable surface, with an inline fuse to the battery.
+                        This supply cannot balance cells: series lithium packs need their own BMS.
+                        Each charge is logged to a CSV file in the log folder.
+                    </TextBlock>
+                </DockPanel>
+            </TabItem>
+
+            <!-- Presets -->
+            <TabItem Header="Presets">
+                <Grid Margin="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="260"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="Saved in the app" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                        <ListBox x:Name="PresetList" MouseDoubleClick="PresetList_MouseDoubleClick"/>
+                    </DockPanel>
+                    <StackPanel Grid.Column="1" Margin="16,0,0,0">
+                        <TextBlock Text="Name" Margin="0,0,0,2"/>
+                        <TextBox x:Name="PresetNameBox" Width="260" HorizontalAlignment="Left"/>
+                        <Button x:Name="PresetSaveButton" Content="Save current settings as preset" Width="260"
+                                HorizontalAlignment="Left" Margin="0,6,0,0" Click="PresetSave_Click" IsEnabled="False"/>
+                        <Separator Margin="0,10"/>
+                        <CheckBox x:Name="PresetOutputsCheck" Content="Also restore output on/off states"
+                                  ToolTip="Off by default, so recalling a preset never turns an output on by surprise."/>
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <Button x:Name="PresetRecallButton" Content="Recall selected" Width="125"
+                                    Click="PresetRecall_Click" IsEnabled="False"/>
+                            <Button Content="Delete selected" Width="125" Margin="10,0,0,0" Click="PresetDelete_Click"/>
+                        </StackPanel>
+                        <TextBlock Text="Double-click a preset to recall it." Foreground="Gray" Margin="0,4,0,0"/>
+
+                        <GroupBox Header="Supply memory (stored in the DP832 itself)" Margin="0,16,0,0" Padding="8">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Slot" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <ComboBox x:Name="MemSlotBox" Width="60" SelectedIndex="0"/>
+                                <Button x:Name="MemSaveButton" Content="Save to slot" Width="100" Margin="12,0,0,0"
+                                        Click="MemSave_Click" IsEnabled="False"/>
+                                <Button x:Name="MemRecallButton" Content="Recall slot" Width="100" Margin="8,0,0,0"
+                                        Click="MemRecall_Click" IsEnabled="False"/>
+                            </StackPanel>
+                        </GroupBox>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+
+            <!-- Log and statistics -->
+            <TabItem Header="Log &amp; Stats">
+                <DockPanel Margin="8">
+                    <Grid DockPanel.Dock="Top">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition/>
+                            <RowDefinition/>
+                            <RowDefinition/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="Log folder" VerticalAlignment="Center" Margin="0,2,8,2"/>
+                        <TextBox x:Name="LogFolderBox" Grid.Column="1" Margin="0,2" IsReadOnly="True"/>
+                        <Button Grid.Column="2" Content="Browse..." Width="80" Margin="8,2,0,2" Click="BrowseLogFolder_Click"/>
+                        <Button Grid.Column="3" Content="Open folder" Width="90" Margin="8,2,0,2" Click="OpenLogFolder_Click"/>
+
+                        <TextBlock Grid.Row="1" Text="Interval" VerticalAlignment="Center" Margin="0,2,8,2"/>
+                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                            <TextBox x:Name="LogIntervalBox" Width="60" Text="1"/>
+                            <TextBlock Text="seconds between rows (0 = every reading)" VerticalAlignment="Center" Margin="8,0,0,0"
+                                       Foreground="Gray"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="2" Grid.ColumnSpan="4" Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button x:Name="LogButton" Content="Start logging" Width="120" Height="28"
+                                    Click="LogButton_Click" IsEnabled="False"/>
+                            <TextBlock x:Name="LogFileText" VerticalAlignment="Center" Margin="12,0,0,0" Text="Not logging"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Separator DockPanel.Dock="Top" Margin="0,10"/>
+
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Content="Reset stats" Width="90" Click="ResetStats_Click"/>
+                        <TextBlock Text="Statistics while each output is on (since connect or last reset)" FontWeight="SemiBold"
+                                   VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBox x:Name="StatsBox" IsReadOnly="True" FontFamily="Consolas" FontSize="13"
+                             VerticalScrollBarVisibility="Auto" BorderThickness="0"/>
+                </DockPanel>
+            </TabItem>
+
+            <!-- Software limits -->
+            <TabItem Header="Limits">
+                <StackPanel Margin="12">
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,10">
+                        The app will not set a voltage or current above these limits, whatever is typed or scrolled.
+                        They protect the circuit you have connected. The supply's own OVP / OCP still apply.
+                    </TextBlock>
+                    <Grid HorizontalAlignment="Left">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="60"/>
+                            <ColumnDefinition Width="110"/>
+                            <ColumnDefinition Width="110"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition/>
+                            <RowDefinition/>
+                            <RowDefinition/>
+                            <RowDefinition/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Column="1" Text="Max volts" FontWeight="SemiBold" Margin="4"/>
+                        <TextBlock Grid.Column="2" Text="Max amps" FontWeight="SemiBold" Margin="4"/>
+                        <TextBlock Grid.Row="1" Text="CH1" VerticalAlignment="Center" Margin="4"/>
+                        <TextBox x:Name="MaxV1Box" Grid.Row="1" Grid.Column="1" Margin="4"/>
+                        <TextBox x:Name="MaxA1Box" Grid.Row="1" Grid.Column="2" Margin="4"/>
+                        <TextBlock Grid.Row="2" Text="CH2" VerticalAlignment="Center" Margin="4"/>
+                        <TextBox x:Name="MaxV2Box" Grid.Row="2" Grid.Column="1" Margin="4"/>
+                        <TextBox x:Name="MaxA2Box" Grid.Row="2" Grid.Column="2" Margin="4"/>
+                        <TextBlock Grid.Row="3" Text="CH3" VerticalAlignment="Center" Margin="4"/>
+                        <TextBox x:Name="MaxV3Box" Grid.Row="3" Grid.Column="1" Margin="4"/>
+                        <TextBox x:Name="MaxA3Box" Grid.Row="3" Grid.Column="2" Margin="4"/>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Margin="4,10,0,0">
+                        <Button Content="Save limits" Width="100" Click="SaveLimits_Click"/>
+                        <Button Content="Reset to full range" Width="130" Margin="8,0,0,0" Click="ResetLimits_Click"/>
+                    </StackPanel>
+                </StackPanel>
+            </TabItem>
+
+            <!-- The supply's own screen -->
+            <TabItem Header="Supply Screen">
+                <StackPanel Margin="12">
+                    <TextBlock TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,10">
+                        Controls the DP832's own display. Changes here affect the supply's screen, not this window.
+                    </TextBlock>
+
+                    <GroupBox Header="Display mode" Padding="8">
+                        <StackPanel Orientation="Horizontal">
+                            <ComboBox x:Name="DispModeBox" Width="140" SelectedIndex="0">
+                                <ComboBoxItem Content="Normal" Tag="NORMal"/>
+                                <ComboBoxItem Content="Waveform" Tag="WAVE"/>
+                                <ComboBoxItem Content="Dial" Tag="DIAL"/>
+                                <ComboBoxItem Content="Classic" Tag="CLAS"/>
+                            </ComboBox>
+                            <Button x:Name="DispModeButton" Content="Set mode" Width="90" Margin="8,0,0,0"
+                                    Click="DispMode_Click" IsEnabled="False"/>
+                            <TextBlock Text="Selected channel" VerticalAlignment="Center" Margin="24,0,6,0"/>
+                            <ComboBox x:Name="DispChannelBox" Width="70" SelectedIndex="0">
+                                <ComboBoxItem Content="CH1"/>
+                                <ComboBoxItem Content="CH2"/>
+                                <ComboBoxItem Content="CH3"/>
+                            </ComboBox>
+                            <Button x:Name="DispChannelButton" Content="Select" Width="70" Margin="8,0,0,0"
+                                    Click="DispChannel_Click" IsEnabled="False"
+                                    ToolTip="Highlights this channel on the supply. The Waveform view shows the selected channel."/>
+                        </StackPanel>
+                    </GroupBox>
+                    <TextBlock Foreground="Gray" Margin="4,4,0,0" TextWrapping="Wrap">
+                        The Waveform view shows the selected channel. Classic may not be available on older firmware.
+                    </TextBlock>
+
+                    <GroupBox Header="Screen" Padding="8" Margin="0,8,0,0">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="ScreenOffButton" Content="Screen off" Width="100"
+                                        Click="ScreenOff_Click" IsEnabled="False"/>
+                                <Button x:Name="ScreenOnButton" Content="Screen on" Width="100" Margin="8,0,0,0"
+                                        Click="ScreenOn_Click" IsEnabled="False"/>
+                            </StackPanel>
+                            <TextBlock Foreground="Gray" Margin="0,4,0,0" TextWrapping="Wrap">
+                                The screen can only be off while the app is connected. Disconnecting, or pressing
+                                Back on the supply, turns it on again.
+                            </TextBlock>
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="Message on the supply's screen" Padding="8" Margin="0,8,0,0">
+                        <StackPanel>
+                            <DockPanel>
+                                <TextBlock x:Name="ScreenTextCount" DockPanel.Dock="Right" Text="0 / 45" Foreground="Gray"
+                                           VerticalAlignment="Center" Margin="8,0,0,0" Width="45"/>
+                                <TextBox x:Name="ScreenTextBox" MaxLength="45" TextChanged="ScreenText_Changed"
+                                         ToolTip="Up to 45 characters. Commas, semicolons and full stops count too."/>
+                            </DockPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                <TextBlock Text="X (0-320)" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBox x:Name="ScreenXBox" Width="50" ToolTip="Leave X and Y empty for the supply's default position (5,110)."/>
+                                <TextBlock Text="Y (0-240)" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                                <TextBox x:Name="ScreenYBox" Width="50"/>
+                                <TextBlock Text="(empty = default position)" Foreground="Gray" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button x:Name="ScreenShowButton" Content="Show on supply" Width="120"
+                                        Click="ScreenShow_Click" IsEnabled="False"/>
+                                <Button x:Name="ScreenClearButton" Content="Clear message" Width="110" Margin="8,0,0,0"
+                                        Click="ScreenClear_Click" IsEnabled="False"/>
+                            </StackPanel>
+                            <CheckBox x:Name="ChargeMessageCheck" Content="Show a warning on the supply's screen while charging"
+                                      IsChecked="True" Margin="0,10,0,0" Click="ChargeMessage_Click"/>
+                        </StackPanel>
+                    </GroupBox>
+                </StackPanel>
+            </TabItem>
+
+            <!-- Appearance -->
+            <TabItem Header="Appearance">
+                <StackPanel Margin="12">
+                    <TextBlock Text="Channel colours" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                    <TextBlock TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,10">
+                        Used for each channel's whole panel (digits, header, keys) and its graph lines. For the exact DP832 look, set all three to #3CFF73. Pick from the list,
+                        or type any colour name (e.g. Gold) or a hex value (e.g. #FFD700).
+                    </TextBlock>
+                    <Grid HorizontalAlignment="Left">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="50"/>
+                            <ColumnDefinition Width="200"/>
+                            <ColumnDefinition Width="50"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition/>
+                            <RowDefinition/>
+                            <RowDefinition/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="CH1" VerticalAlignment="Center" Margin="4"/>
+                        <ComboBox x:Name="Color1Box" Grid.Column="1" IsEditable="True" Margin="4"
+                                  ItemTemplate="{StaticResource ColorItemTemplate}" TextBoxBase.TextChanged="ColorBox_Changed"/>
+                        <Border x:Name="Swatch1" Grid.Column="2" Margin="4" CornerRadius="4" BorderBrush="Gray" BorderThickness="1"/>
+                        <TextBlock Text="CH2" Grid.Row="1" VerticalAlignment="Center" Margin="4"/>
+                        <ComboBox x:Name="Color2Box" Grid.Row="1" Grid.Column="1" IsEditable="True" Margin="4"
+                                  ItemTemplate="{StaticResource ColorItemTemplate}" TextBoxBase.TextChanged="ColorBox_Changed"/>
+                        <Border x:Name="Swatch2" Grid.Row="1" Grid.Column="2" Margin="4" CornerRadius="4" BorderBrush="Gray" BorderThickness="1"/>
+                        <TextBlock Text="CH3" Grid.Row="2" VerticalAlignment="Center" Margin="4"/>
+                        <ComboBox x:Name="Color3Box" Grid.Row="2" Grid.Column="1" IsEditable="True" Margin="4"
+                                  ItemTemplate="{StaticResource ColorItemTemplate}" TextBoxBase.TextChanged="ColorBox_Changed"/>
+                        <Border x:Name="Swatch3" Grid.Row="2" Grid.Column="2" Margin="4" CornerRadius="4" BorderBrush="Gray" BorderThickness="1"/>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Margin="4,10,0,0">
+                        <Button Content="Apply colours" Width="110" Click="ApplyColors_Click"/>
+                        <Button Content="Reset to defaults" Width="120" Margin="8,0,0,0" Click="ResetColors_Click"/>
+                    </StackPanel>
+                </StackPanel>
+            </TabItem>
+
+            <!-- SCPI console -->
+            <TabItem Header="SCPI Console">
+                <DockPanel Margin="4">
+                    <Grid DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="CommandBox" FontFamily="Consolas" FontSize="13"
+                                 KeyDown="CommandBox_KeyDown" IsEnabled="False"
+                                 ToolTip="Enter sends. Up/Down recalls earlier commands. Commands containing ? are read back."/>
+                        <Button x:Name="SendButton" Grid.Column="1" Content="Send" Width="80" Margin="8,0,0,0"
+                                Click="Send_Click" IsEnabled="False"/>
+                        <Button Grid.Column="2" Content="Clear" Width="80" Margin="8,0,0,0" Click="ClearLog_Click"/>
+                    </Grid>
+                    <TextBox x:Name="LogBox" IsReadOnly="True" FontFamily="Consolas" FontSize="13"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                             TextWrapping="NoWrap"/>
+                </DockPanel>
+            </TabItem>
+
+        </TabControl>
+
+    </DockPanel>
+</Window>
